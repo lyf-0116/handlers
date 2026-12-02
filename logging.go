@@ -76,6 +76,12 @@ func makeLogger(w http.ResponseWriter) (*responseLogger, http.ResponseWriter) {
 		WriteHeader: func(httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 			return logger.WriteHeader
 		},
+		ReadFrom: func(httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+			return logger.ReadFrom
+		},
+		Hijack: func(httpsnoop.HijackFunc) httpsnoop.HijackFunc {
+			return logger.Hijack
+		},
 	})
 }
 

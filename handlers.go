@@ -7,6 +7,7 @@ package handlers
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"sort"
@@ -46,20 +47,36 @@ func (h MethodHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // responseLogger is wrapper of http.ResponseWriter that keeps track of its HTTP
 // status code and body size.
 type responseLogger struct {
-	w      http.ResponseWriter
-	status int
-	size   int
+	w           http.ResponseWriter
+	status      int
+	size        int
+	wroteHeader bool
 }
 
 func (l *responseLogger) Write(b []byte) (int, error) {
+	l.wroteHeader = true
 	size, err := l.w.Write(b)
 	l.size += size
 	return size, err
 }
 
+func (l *responseLogger) ReadFrom(r io.Reader) (int64, error) {
+	l.wroteHeader = true
+	if rf, ok := l.w.(io.ReaderFrom); ok {
+		size, err := rf.ReadFrom(r)
+		l.size += int(size)
+		return size, err
+	}
+	return io.Copy(struct{ io.Writer }{l}, r)
+}
+
 func (l *responseLogger) WriteHeader(s int) {
 	l.w.WriteHeader(s)
+	if s >= 100 && s < 200 && s != http.StatusSwitchingProtocols {
+		return
+	}
 	l.status = s
+	l.wroteHeader = true
 }
 
 func (l *responseLogger) Status() int {
@@ -72,10 +89,11 @@ func (l *responseLogger) Size() int {
 
 func (l *responseLogger) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	conn, rw, err := l.w.(http.Hijacker).Hijack()
-	if err == nil && l.status == 0 {
+	if err == nil && !l.wroteHeader {
 		// The status will be StatusSwitchingProtocols if there was no error and
-		// WriteHeader has not been called yet
+		// the final response header has not been written yet.
 		l.status = http.StatusSwitchingProtocols
+		l.wroteHeader = true
 	}
 	return conn, rw, err
 }
